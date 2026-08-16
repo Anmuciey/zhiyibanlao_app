@@ -59,7 +59,7 @@ flutter create --platforms=android,ios --project-name zhiyi_app bootstrap
 4. 设备重启后的提醒恢复 Receiver/机制。
 5. 麦克风权限与 iOS `Info.plist` 语音权限说明。
 
-## 下一步给 Codex 的任务
+## 下一步的任务
 
 1. 安装/确认 Flutter stable 和 Android toolchain。
 2. `flutter create` 生成平台目录。
