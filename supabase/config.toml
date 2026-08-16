@@ -1,0 +1,6 @@
+project_id = "slxljespmjjnyttnrzli"
+
+[functions.zhiyi-intent]
+# The function validates the publishable key itself so both the current
+# sb_publishable_* key format and legacy anon JWTs can be used by Flutter.
+verify_jwt = false

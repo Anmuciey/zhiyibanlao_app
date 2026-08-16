@@ -1,0 +1,30 @@
+name: zhiyi_app
+description: 智忆伴老 - 面向老人的本地优先 AI 生活记忆助手
+publish_to: 'none'
+version: 1.0.1+2
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  sqflite: ^2.4.2
+  path: ^1.9.1
+  uuid: ^4.5.1
+  intl: ^0.20.2
+  shared_preferences: ^2.5.3
+  flutter_local_notifications: ^19.4.0
+  timezone: ^0.10.1
+  speech_to_text: ^7.1.0
+  flutter_tts: ^4.2.3
+  http: ^1.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
