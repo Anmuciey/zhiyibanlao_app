@@ -20,11 +20,13 @@ class FamilySnapshot {
     required this.elderName,
     required this.reminders,
     required this.memories,
+    required this.medications,
   });
 
   final String elderName;
   final List<FamilyReminder> reminders;
   final List<FamilyMemory> memories;
+  final List<FamilyMedication> medications;
 
   factory FamilySnapshot.fromJson(Map<String, dynamic> json) {
     final elder = (json['elder'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -36,12 +38,43 @@ class FamilySnapshot {
         .whereType<Map>()
         .map((item) => FamilyMemory.fromJson(item.cast<String, dynamic>()))
         .toList();
+    final medications = (json['medications'] as List? ?? [])
+        .whereType<Map>()
+        .map((item) => FamilyMedication.fromJson(item.cast<String, dynamic>()))
+        .toList();
     return FamilySnapshot(
       elderName: elder['display_name'] as String? ?? '老人',
       reminders: reminders,
       memories: memories,
+      medications: medications,
     );
   }
+}
+
+class FamilyMedication {
+  const FamilyMedication({
+    required this.id,
+    required this.displayName,
+    required this.timeMinutes,
+    required this.isEnabled,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String displayName;
+  final int timeMinutes;
+  final bool isEnabled;
+  final DateTime updatedAt;
+
+  factory FamilyMedication.fromJson(Map<String, dynamic> json) =>
+      FamilyMedication(
+        id: json['id'] as String? ?? '',
+        displayName: json['display_name'] as String? ?? '',
+        timeMinutes: (json['time_minutes'] as num?)?.toInt() ?? 0,
+        isEnabled: json['is_enabled'] as bool? ?? true,
+        updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? '') ??
+            DateTime.now(),
+      );
 }
 
 class FamilyReminder {
@@ -149,6 +182,38 @@ class SupabaseFamilyService {
     });
   }
 
+  Future<void> syncMedication(String code, MedicationRecord medication) async {
+    final minutes = medication.timeMinutes;
+    if (minutes == null) return;
+    await _rpc('sync_medication', {
+      'p_pairing_code': code,
+      'p_id': medication.id,
+      'p_display_name': medication.displayName,
+      'p_time_minutes': minutes,
+      'p_is_enabled': medication.isEnabled,
+      'p_updated_at': medication.updatedAt.toUtc().toIso8601String(),
+    });
+  }
+
+  Future<void> saveRemoteMedication({
+    required String code,
+    String? id,
+    required String displayName,
+    required int timeMinutes,
+    required bool isEnabled,
+  }) async {
+    if (displayName.trim().isEmpty || timeMinutes < 0 || timeMinutes >= 1440) {
+      throw const FamilySyncException('药品名称或提醒时间无效');
+    }
+    await _rpc('family_save_medication', {
+      'p_pairing_code': code,
+      'p_id': id ?? const Uuid().v4(),
+      'p_display_name': displayName.trim(),
+      'p_time_minutes': timeMinutes,
+      'p_is_enabled': isEnabled,
+    });
+  }
+
   Future<void> addRemoteReminder({
     required String code,
     required String content,
@@ -200,11 +265,15 @@ class SupabaseFamilyService {
     final shareMemories = prefs.getBool('family_share_memories') ?? false;
     final reminders = await database.getUpcomingReminders();
     final memories = await database.listObjectMemories();
+    final medications = await database.listMedications();
     for (final reminder in reminders) {
       await syncReminder(code, reminder);
     }
     for (final memory in memories) {
       await syncMemory(code, memory, shared: shareMemories);
+    }
+    for (final medication in medications) {
+      await syncMedication(code, medication);
     }
     return true;
   }
@@ -228,7 +297,8 @@ class SupabaseFamilyService {
       final status = ReminderStatus.values.where(
         (value) => value.name == remote.status,
       );
-      final reminderStatus = status.isEmpty ? ReminderStatus.pending : status.first;
+      final reminderStatus =
+          status.isEmpty ? ReminderStatus.pending : status.first;
       var reminder = Reminder(
         id: remote.id,
         content: remote.content,
@@ -266,7 +336,36 @@ class SupabaseFamilyService {
         ),
       );
     }
+
+    for (final remote in snapshot.medications) {
+      if (remote.id.isEmpty || remote.displayName.isEmpty) continue;
+      final local = await database.getMedication(remote.id);
+      if (local != null &&
+          !remote.updatedAt.toLocal().isAfter(local.updatedAt)) {
+        continue;
+      }
+      if (local != null) await notifications.cancelMedication(local);
+      final medication = MedicationRecord(
+        id: remote.id,
+        displayName: remote.displayName,
+        scheduleText: _medicationSchedule(remote.timeMinutes),
+        timeMinutes: remote.timeMinutes,
+        isEnabled: remote.isEnabled,
+        createdAt: local?.createdAt ?? remote.updatedAt.toLocal(),
+        updatedAt: remote.updatedAt.toLocal(),
+      );
+      await database.upsertMedication(medication);
+      if (medication.isEnabled) {
+        await notifications.scheduleDailyMedication(medication);
+      }
+    }
     return true;
+  }
+
+  String _medicationSchedule(int minutes) {
+    final hour = (minutes ~/ 60).toString().padLeft(2, '0');
+    final minute = (minutes % 60).toString().padLeft(2, '0');
+    return '每天 $hour:$minute';
   }
 
   Future<dynamic> _rpc(String function, Map<String, dynamic> body) async {

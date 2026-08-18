@@ -23,7 +23,7 @@ class DatabaseService {
     final path = p.join(root, 'zhiyi.db');
     _db = await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE reminders (
@@ -55,6 +55,8 @@ class DatabaseService {
             id TEXT PRIMARY KEY,
             display_name TEXT NOT NULL,
             schedule_text TEXT NOT NULL,
+            time_minutes INTEGER,
+            is_enabled INTEGER NOT NULL DEFAULT 1,
             location_text TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
@@ -70,6 +72,16 @@ class DatabaseService {
             UNIQUE(medication_id, scheduled_date)
           )
         ''');
+      },
+      onUpgrade: (database, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await database.execute(
+            'ALTER TABLE medication_records ADD COLUMN time_minutes INTEGER',
+          );
+          await database.execute(
+            'ALTER TABLE medication_records ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1',
+          );
+        }
       },
     );
   }
@@ -185,6 +197,33 @@ class DatabaseService {
 
   Future<void> addMedication(MedicationRecord medication) async {
     await db.insert('medication_records', medication.toMap());
+  }
+
+  Future<MedicationRecord?> getMedication(String id) async {
+    final rows = await db.query(
+      'medication_records',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : MedicationRecord.fromMap(rows.first);
+  }
+
+  Future<void> upsertMedication(MedicationRecord medication) async {
+    await db.insert(
+      'medication_records',
+      medication.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> updateMedication(MedicationRecord medication) async {
+    await db.update(
+      'medication_records',
+      medication.toMap(),
+      where: 'id = ?',
+      whereArgs: [medication.id],
+    );
   }
 
   Future<List<MedicationRecord>> listMedications() async {

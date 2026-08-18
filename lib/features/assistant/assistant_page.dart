@@ -16,6 +16,7 @@ import '../../core/speech/speech_service.dart';
 import '../../core/sync/supabase_family_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../reminders/reminder_service.dart';
+import '../medications/medication_service.dart';
 
 class AssistantPage extends StatefulWidget {
   const AssistantPage({
@@ -36,13 +37,14 @@ class _AssistantPageState extends State<AssistantPage> {
   final IntentParser _parser = isSupabaseEdgeAiBuild
       ? createSupabaseEdgeIntentParser()
       : isDirectGlmTestBuild
-      ? createDirectTestIntentParser()
-      : createIntentParser();
+          ? createDirectTestIntentParser()
+          : createIntentParser();
   final SpeechService _speech = SpeechService.instance;
   final SupabaseFamilyService _familySync = SupabaseFamilyService.instance;
   final Uuid _uuid = const Uuid();
 
   late final ReminderService _reminders;
+  late final MedicationService _medications;
   String prompt = '今天想让我记什么？';
   bool busy = false;
   bool listening = false;
@@ -77,6 +79,7 @@ class _AssistantPageState extends State<AssistantPage> {
   void initState() {
     super.initState();
     _reminders = ReminderService(widget.database, widget.notifications);
+    _medications = MedicationService(widget.database, widget.notifications);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(_speech.speak(prompt));
@@ -186,16 +189,14 @@ class _AssistantPageState extends State<AssistantPage> {
       _lastSource = result.source;
       parseStatus = switch (result.source) {
         ParseSource.local => '本地规则快速理解',
-        ParseSource.ai =>
-          isSupabaseEdgeAiBuild
-              ? 'Edge AI 已理解'
-              : isDirectGlmTestBuild
-              ? 'GLM 已理解'
-              : 'AI 服务已理解',
-        ParseSource.fallback =>
-          result.sourceDetail == null
-              ? 'AI 连接失败，已使用本地结果'
-              : 'AI 连接失败：${result.sourceDetail}',
+        ParseSource.ai => isSupabaseEdgeAiBuild
+            ? 'Edge AI 已理解'
+            : isDirectGlmTestBuild
+                ? 'GLM 已理解'
+                : 'AI 服务已理解',
+        ParseSource.fallback => result.sourceDetail == null
+            ? 'AI 连接失败，已使用本地结果'
+            : 'AI 连接失败：${result.sourceDetail}',
       };
     });
 
@@ -209,37 +210,36 @@ class _AssistantPageState extends State<AssistantPage> {
           _draftDayPrefix = normalized.contains('后天')
               ? '后天'
               : (normalized.contains('明天') ||
-                    normalized.contains('明早') ||
-                    normalized.contains('明晨') ||
-                    normalized.contains('明晚'))
-              ? '明天'
-              : (normalized.contains('今天') ||
-                    normalized.contains('今早') ||
-                    normalized.contains('今晨') ||
-                    normalized.contains('今晚') ||
-                    normalized.contains('今夜'))
-              ? '今天'
-              : '';
-          _draftTimePrefix =
-              (normalized.contains('凌晨') ||
+                      normalized.contains('明早') ||
+                      normalized.contains('明晨') ||
+                      normalized.contains('明晚'))
+                  ? '明天'
+                  : (normalized.contains('今天') ||
+                          normalized.contains('今早') ||
+                          normalized.contains('今晨') ||
+                          normalized.contains('今晚') ||
+                          normalized.contains('今夜'))
+                      ? '今天'
+                      : '';
+          _draftTimePrefix = (normalized.contains('凌晨') ||
                   normalized.contains('明早') ||
                   normalized.contains('明晨') ||
                   normalized.contains('今早') ||
                   normalized.contains('今晨'))
               ? '早上'
               : (normalized.contains('下午')
-                    ? '下午'
-                    : (normalized.contains('晚上') ||
+                  ? '下午'
+                  : (normalized.contains('晚上') ||
                           normalized.contains('夜里') ||
                           normalized.contains('今晚') ||
                           normalized.contains('今夜') ||
                           normalized.contains('明晚'))
-                    ? '晚上'
-                    : normalized.contains('上午')
-                    ? '上午'
-                    : normalized.contains('中午')
-                    ? '中午'
-                    : '');
+                      ? '晚上'
+                      : normalized.contains('上午')
+                          ? '上午'
+                          : normalized.contains('中午')
+                              ? '中午'
+                              : '');
           setState(() {
             if (_draftDayPrefix.isNotEmpty && _draftTimePrefix.isNotEmpty) {
               prompt = '$_draftDayPrefix$_draftTimePrefix几点提醒您？';
@@ -259,12 +259,20 @@ class _AssistantPageState extends State<AssistantPage> {
         await _createReminder(result);
         return;
 
+      case AppIntent.createMedication:
+        if (result.missingField == 'time') {
+          setState(() => prompt =
+              '每天几点提醒您服用${result.content ?? '药物'}？请把完整安排再说一次，例如“每天晚上八点提醒我吃降压药”。');
+          return;
+        }
+        await _createMedication(result);
+        return;
+
       case AppIntent.queryToday:
         final reminders = await widget.database.getTodayReminders();
         if (!mounted) return;
-        final pendingItems = reminders
-            .where((r) => r.status == ReminderStatus.pending)
-            .toList();
+        final pendingItems =
+            reminders.where((r) => r.status == ReminderStatus.pending).toList();
         setState(() {
           prompt = pendingItems.isEmpty
               ? '今天没有待完成的提醒。'
@@ -345,6 +353,27 @@ class _AssistantPageState extends State<AssistantPage> {
       pending = null;
       prompt = result.isSuccess
           ? '✓ 已经设置好了\n${DateFormat('M月d日 HH:mm').format(action.scheduledAt!)}\n${action.content}'
+          : '这次没有设置成功：${result.error}';
+    });
+  }
+
+  Future<void> _createMedication(ParsedIntent action) async {
+    if (action.scheduledAt == null || action.content == null) return;
+    setState(() => busy = true);
+    final time = action.scheduledAt!;
+    final result = await _medications.create(
+      displayName: action.content!,
+      timeMinutes: time.hour * 60 + time.minute,
+    );
+    if (result.isSuccess) {
+      unawaited(
+          _familySync.syncLocalData(widget.database).catchError((_) => false));
+    }
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      prompt = result.isSuccess
+          ? '✓ 每日用药提醒已设置\n每天 ${DateFormat('HH:mm').format(time)}\n${action.content}'
           : '这次没有设置成功：${result.error}';
     });
   }
@@ -505,13 +534,12 @@ class _AssistantPageState extends State<AssistantPage> {
                             vertical: 7,
                           ),
                           decoration: BoxDecoration(
-                            color:
-                                (_lastSource == ParseSource.ai
-                                        ? AppTheme.primary
-                                        : _lastSource == ParseSource.fallback
+                            color: (_lastSource == ParseSource.ai
+                                    ? AppTheme.primary
+                                    : _lastSource == ParseSource.fallback
                                         ? AppTheme.warning
                                         : AppTheme.textSecondary)
-                                    .withValues(alpha: 0.1),
+                                .withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
@@ -521,14 +549,14 @@ class _AssistantPageState extends State<AssistantPage> {
                                 _lastSource == ParseSource.ai
                                     ? Icons.auto_awesome_rounded
                                     : _lastSource == ParseSource.fallback
-                                    ? Icons.cloud_off_rounded
-                                    : Icons.bolt_rounded,
+                                        ? Icons.cloud_off_rounded
+                                        : Icons.bolt_rounded,
                                 size: 19,
                                 color: _lastSource == ParseSource.ai
                                     ? AppTheme.primary
                                     : _lastSource == ParseSource.fallback
-                                    ? AppTheme.warning
-                                    : AppTheme.textSecondary,
+                                        ? AppTheme.warning
+                                        : AppTheme.textSecondary,
                               ),
                               const SizedBox(width: 7),
                               Text(
@@ -539,8 +567,8 @@ class _AssistantPageState extends State<AssistantPage> {
                                   color: _lastSource == ParseSource.ai
                                       ? AppTheme.primary
                                       : _lastSource == ParseSource.fallback
-                                      ? AppTheme.warning
-                                      : AppTheme.textSecondary,
+                                          ? AppTheme.warning
+                                          : AppTheme.textSecondary,
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -580,11 +608,10 @@ class _AssistantPageState extends State<AssistantPage> {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color:
-                                        (listening
-                                                ? AppTheme.warning
-                                                : AppTheme.primary)
-                                            .withValues(alpha: 0.28),
+                                    color: (listening
+                                            ? AppTheme.warning
+                                            : AppTheme.primary)
+                                        .withValues(alpha: 0.28),
                                     blurRadius: 18,
                                     offset: const Offset(0, 7),
                                   ),
@@ -605,8 +632,8 @@ class _AssistantPageState extends State<AssistantPage> {
                       Text(
                         listening ? '正在聆听，点一下结束' : '点一下开始说话',
                         style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
                     ],
                   ),
@@ -629,9 +656,9 @@ class _AssistantPageState extends State<AssistantPage> {
                         onPressed: busy
                             ? null
                             : () => setState(() {
-                                pending = null;
-                                prompt = '好的，哪里不对？请重新告诉我。';
-                              }),
+                                  pending = null;
+                                  prompt = '好的，哪里不对？请重新告诉我。';
+                                }),
                         icon: const Icon(Icons.close_rounded),
                         label: const Text('不对'),
                       ),

@@ -78,8 +78,8 @@ class Reminder {
         scheduledAt: DateTime.parse(map['scheduled_at']! as String).toLocal(),
         timezone: map['timezone']! as String,
         status: ReminderStatus.values.byName(map['status']! as String),
-        notificationStatus:
-            NotificationStatus.values.byName(map['notification_status']! as String),
+        notificationStatus: NotificationStatus.values
+            .byName(map['notification_status']! as String),
         notificationId: map['notification_id'] as int?,
         idempotencyKey: map['idempotency_key']! as String,
         createdAt: DateTime.parse(map['created_at']! as String).toLocal(),
@@ -130,6 +130,8 @@ class MedicationRecord {
     required this.id,
     required this.displayName,
     required this.scheduleText,
+    this.timeMinutes,
+    this.isEnabled = true,
     this.locationText,
     required this.createdAt,
     required this.updatedAt,
@@ -138,23 +140,52 @@ class MedicationRecord {
   final String id;
   final String displayName;
   final String scheduleText;
+
+  /// Minutes after midnight for a confirmed daily schedule. Legacy records
+  /// keep this null so the app never guesses a medication time.
+  final int? timeMinutes;
+  final bool isEnabled;
   final String? locationText;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  MedicationRecord copyWith({
+    String? displayName,
+    String? scheduleText,
+    int? timeMinutes,
+    bool? isEnabled,
+    String? locationText,
+    DateTime? updatedAt,
+  }) =>
+      MedicationRecord(
+        id: id,
+        displayName: displayName ?? this.displayName,
+        scheduleText: scheduleText ?? this.scheduleText,
+        timeMinutes: timeMinutes ?? this.timeMinutes,
+        isEnabled: isEnabled ?? this.isEnabled,
+        locationText: locationText ?? this.locationText,
+        createdAt: createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
 
   Map<String, Object?> toMap() => {
         'id': id,
         'display_name': displayName,
         'schedule_text': scheduleText,
+        'time_minutes': timeMinutes,
+        'is_enabled': isEnabled ? 1 : 0,
         'location_text': locationText,
         'created_at': createdAt.toUtc().toIso8601String(),
         'updated_at': updatedAt.toUtc().toIso8601String(),
       };
 
-  factory MedicationRecord.fromMap(Map<String, Object?> map) => MedicationRecord(
+  factory MedicationRecord.fromMap(Map<String, Object?> map) =>
+      MedicationRecord(
         id: map['id']! as String,
         displayName: map['display_name']! as String,
         scheduleText: map['schedule_text']! as String,
+        timeMinutes: map['time_minutes'] as int?,
+        isEnabled: (map['is_enabled'] as int? ?? 1) == 1,
         locationText: map['location_text'] as String?,
         createdAt: DateTime.parse(map['created_at']! as String).toLocal(),
         updatedAt: DateTime.parse(map['updated_at']! as String).toLocal(),

@@ -166,6 +166,81 @@ class NotificationService {
         await schedule(reminder);
       }
     }
+    final medications = await database.listMedications();
+    for (final medication in medications) {
+      if (medication.isEnabled && medication.timeMinutes != null) {
+        await scheduleDailyMedication(medication);
+      }
+    }
+  }
+
+  Future<bool> scheduleDailyMedication(MedicationRecord medication) async {
+    final minutes = medication.timeMinutes;
+    if (minutes == null || minutes < 0 || minutes >= 24 * 60) return false;
+    final id = stableNotificationId('medication-${medication.id}');
+    final now = DateTime.now();
+    var next = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      minutes ~/ 60,
+      minutes % 60,
+    );
+    if (!next.isAfter(now)) next = next.add(const Duration(days: 1));
+    try {
+      var scheduleMode = AndroidScheduleMode.inexactAllowWhileIdle;
+      if (Platform.isAndroid) {
+        final android = _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        if (await android?.canScheduleExactNotifications() ?? false) {
+          scheduleMode = AndroidScheduleMode.exactAllowWhileIdle;
+        }
+      }
+      await _plugin.zonedSchedule(
+        id,
+        '智忆伴老用药提醒',
+        '现在该按已确定的安排服用${medication.displayName}了。',
+        tz.TZDateTime.from(next.toUtc(), tz.UTC),
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'zhiyi_medications',
+            '每日用药提醒',
+            channelDescription: '按照已经确认的时间提供每日用药提醒',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+        androidScheduleMode: scheduleMode,
+        matchDateTimeComponents: DateTimeComponents.time,
+        payload: 'medication:${medication.id}',
+      );
+      if (Platform.isAndroid) {
+        try {
+          await _reminderSpeechChannel.invokeMethod<bool>('scheduleDaily', {
+            'id': medication.id,
+            'content': '按已确定的安排服用${medication.displayName}',
+            'triggerAt': next.millisecondsSinceEpoch,
+            'requestCode': id,
+          });
+        } catch (_) {}
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> cancelMedication(MedicationRecord medication) async {
+    final id = stableNotificationId('medication-${medication.id}');
+    await _plugin.cancel(id);
+    if (Platform.isAndroid) {
+      try {
+        await _reminderSpeechChannel.invokeMethod<bool>('cancel', {
+          'requestCode': id,
+        });
+      } catch (_) {}
+    }
   }
 
   Future<void> handleResponse(

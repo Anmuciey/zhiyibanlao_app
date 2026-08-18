@@ -20,6 +20,15 @@ ParsedIntent? decodeAiIntent(Map<String, dynamic> json) {
         missingField:
             scheduledAt == null ? (missingField ?? 'time') : missingField,
       );
+    case 'create_medication':
+      if (content == null) return null;
+      return ParsedIntent(
+        intent: AppIntent.createMedication,
+        content: content,
+        scheduledAt: scheduledAt,
+        missingField:
+            scheduledAt == null ? (missingField ?? 'time') : missingField,
+      );
     case 'query_today':
       return const ParsedIntent(intent: AppIntent.queryToday);
     case 'save_object':

@@ -161,6 +161,35 @@ class _FamilyPageState extends State<FamilyPage> {
     }
   }
 
+  Future<void> _saveRemoteMedication([FamilyMedication? medication]) async {
+    final code = _codeController.text.trim();
+    if (code.isEmpty) {
+      _showMessage('请先输入邀请码');
+      return;
+    }
+    final draft = await showDialog<_FamilyMedicationDraft>(
+      context: context,
+      builder: (_) => _FamilyMedicationDialog(initial: medication),
+    );
+    if (draft == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await _service.saveRemoteMedication(
+        code: code,
+        id: medication?.id,
+        displayName: draft.displayName,
+        timeMinutes: draft.time.hour * 60 + draft.time.minute,
+        isEnabled: draft.isEnabled,
+      );
+      await _refreshSnapshot(code);
+      _showMessage(medication == null ? '用药提醒已添加' : '用药提醒已修改');
+    } catch (error) {
+      _showMessage('保存用药提醒失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<_FamilyReminderDraft?> _showReminderDialog() {
     return showDialog<_FamilyReminderDraft>(
       context: context,
@@ -205,8 +234,7 @@ class _FamilyPageState extends State<FamilyPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                      '把邀请码发给家属。家属可以查看，也可以代您新增提醒和生活记忆；不能修改或删除已有数据。',
+                  const Text('把邀请码发给家属。家属可以查看数据、代为新增普通提醒和生活记忆，并维护每日用药提醒。',
                       style: TextStyle(fontSize: 17)),
                   const SizedBox(height: 12),
                   Row(
@@ -250,7 +278,7 @@ class _FamilyPageState extends State<FamilyPage> {
             ),
           ),
           const SizedBox(height: 20),
-          _sectionTitle('家属端：查看与代新增'),
+          _sectionTitle('家属端：查看与协助'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -306,7 +334,7 @@ class _FamilyPageState extends State<FamilyPage> {
                 ),
                 const SizedBox(height: 5),
                 const Text(
-                  '只允许新增，老人端下次同步后会收到；已有数据不能远程修改或删除。',
+                  '普通提醒和记忆只允许新增；每日用药提醒允许新增、修改时间或暂停。老人端同步后生效。',
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -327,6 +355,15 @@ class _FamilyPageState extends State<FamilyPage> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : () => _saveRemoteMedication(),
+                    icon: const Icon(Icons.medication_outlined),
+                    label: const Text('添加每日用药提醒'),
+                  ),
                 ),
               ],
             ),
@@ -357,16 +394,41 @@ class _FamilyPageState extends State<FamilyPage> {
             ),
           ),
         const SizedBox(height: 14),
-        Text('已授权的生活记忆',
-            style: Theme.of(context).textTheme.titleLarge),
+        Text('每日用药提醒', style: Theme.of(context).textTheme.titleLarge),
+        if (snapshot.medications.isEmpty)
+          const _EmptyText('尚未设置每日用药提醒')
+        else
+          ...snapshot.medications.map(
+            (item) => Card(
+              child: ListTile(
+                leading: Icon(
+                  item.isEnabled
+                      ? Icons.medication
+                      : Icons.notifications_off_outlined,
+                  color: item.isEnabled ? AppTheme.primary : Colors.grey,
+                ),
+                title: Text(item.displayName),
+                subtitle: Text(
+                  '每天 ${(item.timeMinutes ~/ 60).toString().padLeft(2, '0')}:${(item.timeMinutes % 60).toString().padLeft(2, '0')} · ${item.isEnabled ? '提醒中' : '已暂停'}',
+                ),
+                trailing: IconButton(
+                  tooltip: '修改',
+                  onPressed: _busy ? null : () => _saveRemoteMedication(item),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(height: 14),
+        Text('已授权的生活记忆', style: Theme.of(context).textTheme.titleLarge),
         if (snapshot.memories.isEmpty)
           const _EmptyText('老人尚未共享生活记忆')
         else
           ...snapshot.memories.map(
             (item) => Card(
               child: ListTile(
-                leading: const Icon(Icons.bookmark_outline,
-                    color: AppTheme.primary),
+                leading:
+                    const Icon(Icons.bookmark_outline, color: AppTheme.primary),
                 title: Text(item.objectName),
                 subtitle: Text('位置：${item.locationText}'),
               ),
@@ -390,7 +452,8 @@ class _EmptyText extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Text(text, style: const TextStyle(color: AppTheme.textSecondary)),
+        child:
+            Text(text, style: const TextStyle(color: AppTheme.textSecondary)),
       );
 }
 
@@ -412,6 +475,106 @@ class _FamilyMemoryDraft {
 
   final String objectName;
   final String locationText;
+}
+
+class _FamilyMedicationDraft {
+  const _FamilyMedicationDraft({
+    required this.displayName,
+    required this.time,
+    required this.isEnabled,
+  });
+
+  final String displayName;
+  final TimeOfDay time;
+  final bool isEnabled;
+}
+
+class _FamilyMedicationDialog extends StatefulWidget {
+  const _FamilyMedicationDialog({this.initial});
+  final FamilyMedication? initial;
+
+  @override
+  State<_FamilyMedicationDialog> createState() =>
+      _FamilyMedicationDialogState();
+}
+
+class _FamilyMedicationDialogState extends State<_FamilyMedicationDialog> {
+  late final TextEditingController _name;
+  late TimeOfDay _time;
+  late bool _enabled;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.initial?.displayName ?? '');
+    final minutes = widget.initial?.timeMinutes ?? 8 * 60;
+    _time = TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60);
+    _enabled = widget.initial?.isEnabled ?? true;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(context: context, initialTime: _time);
+    if (picked != null && mounted) setState(() => _time = picked);
+  }
+
+  void _submit() {
+    final name = _name.text.trim();
+    if (name.isEmpty) return;
+    Navigator.pop(
+      context,
+      _FamilyMedicationDraft(
+        displayName: name,
+        time: _time,
+        isEnabled: _enabled,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.initial == null ? '添加每日用药提醒' : '修改每日用药提醒'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _name,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '药品名称',
+                hintText: '例如：降压药',
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.schedule),
+              title: const Text('每天提醒时间'),
+              trailing: TextButton(
+                onPressed: _pickTime,
+                child: Text(_time.format(context)),
+              ),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('启用提醒'),
+              value: _enabled,
+              onChanged: (value) => setState(() => _enabled = value),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(onPressed: _submit, child: const Text('保存')),
+        ],
+      );
 }
 
 /// Owns its text controllers and date/time state for the whole dialog route.

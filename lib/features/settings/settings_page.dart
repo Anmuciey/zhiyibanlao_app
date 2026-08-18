@@ -98,7 +98,10 @@ class _SettingsPageState extends State<SettingsPage> {
           _tile(Icons.medication_outlined, '生活用药记录', '查看已经保存的安排', () {
             Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => MedicationsPage(database: widget.database),
+                builder: (_) => MedicationsPage(
+                  database: widget.database,
+                  notifications: widget.notifications,
+                ),
               ),
             );
           }),

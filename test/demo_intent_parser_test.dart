@@ -2,6 +2,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zhiyi_app/core/ai/intent_parser.dart';
 
 void main() {
+  test('parses a daily medication reminder', () async {
+    final result = await DemoIntentParser().parse(
+      '每天晚上八点提醒我吃降压药',
+      DateTime(2026, 8, 19, 10),
+    );
+
+    expect(result.intent, AppIntent.createMedication);
+    expect(result.content, '降压药');
+    expect(result.scheduledAt, DateTime(2026, 8, 19, 20));
+    expect(result.missingField, isNull);
+  });
+
+  test('daily medication reminder asks for a missing time', () async {
+    final result = await DemoIntentParser().parse(
+      '每天提醒我服用阿司匹林',
+      DateTime(2026, 8, 19, 10),
+    );
+
+    expect(result.intent, AppIntent.createMedication);
+    expect(result.content, '阿司匹林');
+    expect(result.missingField, 'time');
+  });
+
+  test('one-off medicine reminder stays a normal reminder', () async {
+    final result = await DemoIntentParser().parse(
+      '两分钟后提醒我吃药',
+      DateTime(2026, 8, 19, 10),
+    );
+
+    expect(result.intent, AppIntent.createReminder);
+    expect(result.content, '吃药');
+  });
+
   final parser = DemoIntentParser();
 
   test('解析下午四点提醒', () async {
@@ -174,7 +207,8 @@ void main() {
       expect(result.intent, AppIntent.createReminder, reason: entry.key);
       expect(result.content, entry.value.content, reason: entry.key);
       expect(result.scheduledAt, entry.value.scheduledAt, reason: entry.key);
-      expect(result.missingField, entry.value.scheduledAt == null ? 'time' : isNull,
+      expect(result.missingField,
+          entry.value.scheduledAt == null ? 'time' : isNull,
           reason: entry.key);
     }
   });

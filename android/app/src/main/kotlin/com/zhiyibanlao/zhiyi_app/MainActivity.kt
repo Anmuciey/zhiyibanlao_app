@@ -70,6 +70,25 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
+                    "scheduleDaily" -> {
+                        val reminderId = call.argument<String>("id").orEmpty()
+                        val content = call.argument<String>("content").orEmpty()
+                        val triggerAt = call.argument<Number>("triggerAt")?.toLong() ?: 0L
+                        val requestCode = call.argument<Number>("requestCode")?.toInt() ?: 0
+                        if (reminderId.isEmpty() || content.isEmpty() || triggerAt <= 0L) {
+                            result.success(false)
+                        } else {
+                            result.success(
+                                ReminderSpeechReceiver.scheduleDaily(
+                                    applicationContext,
+                                    reminderId,
+                                    content,
+                                    triggerAt,
+                                    requestCode,
+                                ),
+                            )
+                        }
+                    }
                     "cancel" -> {
                         val requestCode = call.argument<Number>("requestCode")?.toInt() ?: 0
                         ReminderSpeechReceiver.cancel(applicationContext, requestCode)

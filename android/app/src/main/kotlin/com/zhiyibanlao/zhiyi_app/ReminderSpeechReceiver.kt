@@ -27,6 +27,18 @@ class ReminderSpeechReceiver : BroadcastReceiver() {
         val content = intent.getStringExtra(EXTRA_CONTENT)?.trim().orEmpty()
         if (content.isEmpty()) return
 
+        if (intent.getBooleanExtra(EXTRA_REPEAT_DAILY, false)) {
+            val reminderId = intent.getStringExtra(EXTRA_REMINDER_ID).orEmpty()
+            val requestCode = intent.getIntExtra(EXTRA_REQUEST_CODE, 0)
+            scheduleDaily(
+                context.applicationContext,
+                reminderId,
+                content,
+                nextDailyTrigger(System.currentTimeMillis()),
+                requestCode,
+            )
+        }
+
         val pendingResult = goAsync()
         val finished = AtomicBoolean(false)
         val wakeLock = acquireWakeLock(context)
@@ -146,6 +158,8 @@ class ReminderSpeechReceiver : BroadcastReceiver() {
         const val ACTION_SPEAK = "com.zhiyibanlao.zhiyi_app.SPEAK_REMINDER"
         const val EXTRA_REMINDER_ID = "reminder_id"
         const val EXTRA_CONTENT = "content"
+        const val EXTRA_REPEAT_DAILY = "repeat_daily"
+        const val EXTRA_REQUEST_CODE = "request_code"
         private const val TTS_TIMEOUT_MS = 60_000L
 
         fun schedule(
@@ -158,12 +172,7 @@ class ReminderSpeechReceiver : BroadcastReceiver() {
             val alarmManager =
                 context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
                     ?: return false
-            val pendingIntent = pendingIntent(
-                context,
-                reminderId,
-                content,
-                requestCode,
-            )
+            val pendingIntent = pendingIntent(context, reminderId, content, requestCode, false)
             val triggerAt = triggerAtMillis.coerceAtLeast(System.currentTimeMillis() + 500L)
             return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -202,10 +211,63 @@ class ReminderSpeechReceiver : BroadcastReceiver() {
             }
         }
 
+        fun scheduleDaily(
+            context: Context,
+            reminderId: String,
+            content: String,
+            triggerAtMillis: Long,
+            requestCode: Int,
+        ): Boolean {
+            val alarmManager =
+                context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                    ?: return false
+            val pendingIntent = pendingIntent(
+                context,
+                reminderId,
+                content,
+                requestCode,
+                true,
+            )
+            val triggerAt = triggerAtMillis.coerceAtLeast(System.currentTimeMillis() + 500L)
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    alarmManager.canScheduleExactAlarms()
+                ) {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerAt,
+                        pendingIntent,
+                    )
+                } else {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerAt,
+                        pendingIntent,
+                    )
+                }
+                rememberRequestCode(context, requestCode)
+                true
+            } catch (_: SecurityException) {
+                try {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerAt,
+                        pendingIntent,
+                    )
+                    rememberRequestCode(context, requestCode)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun cancel(context: Context, requestCode: Int) {
             val alarmManager =
                 context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val pendingIntent = pendingIntent(context, "", "", requestCode)
+            val pendingIntent = pendingIntent(context, "", "", requestCode, false)
             alarmManager.cancel(pendingIntent)
             pendingIntent.cancel()
             forgetRequestCode(context, requestCode)
@@ -224,7 +286,7 @@ class ReminderSpeechReceiver : BroadcastReceiver() {
                 .orEmpty()
             for (requestCodeText in requestCodes) {
                 val requestCode = requestCodeText.toIntOrNull() ?: continue
-                val pendingIntent = pendingIntent(context, "", "", requestCode)
+                val pendingIntent = pendingIntent(context, "", "", requestCode, false)
                 alarmManager.cancel(pendingIntent)
                 pendingIntent.cancel()
             }
@@ -236,17 +298,27 @@ class ReminderSpeechReceiver : BroadcastReceiver() {
             reminderId: String,
             content: String,
             requestCode: Int,
+            repeatDaily: Boolean,
         ): PendingIntent {
             val intent = Intent(context, ReminderSpeechReceiver::class.java).apply {
                 action = ACTION_SPEAK
                 putExtra(EXTRA_REMINDER_ID, reminderId)
                 putExtra(EXTRA_CONTENT, content)
+                putExtra(EXTRA_REPEAT_DAILY, repeatDaily)
+                putExtra(EXTRA_REQUEST_CODE, requestCode)
             }
             var flags = PendingIntent.FLAG_UPDATE_CURRENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 flags = flags or PendingIntent.FLAG_IMMUTABLE
             }
             return PendingIntent.getBroadcast(context, requestCode, intent, flags)
+        }
+
+        private fun nextDailyTrigger(nowMillis: Long): Long {
+            return java.util.Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                add(java.util.Calendar.DAY_OF_YEAR, 1)
+            }.timeInMillis
         }
 
         private fun rememberRequestCode(context: Context, requestCode: Int) {

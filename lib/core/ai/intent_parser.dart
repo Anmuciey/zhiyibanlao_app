@@ -1,5 +1,6 @@
 enum AppIntent {
   createReminder,
+  createMedication,
   queryToday,
   saveObject,
   queryObject,
@@ -98,6 +99,9 @@ class DemoIntentParser implements IntentParser {
       }
     }
 
+    final medication = _parseMedication(normalized, now);
+    if (medication != null) return medication;
+
     // Put the longer conversational forms first.  Otherwise phrases such as
     // “提醒一下我” would match the shorter “提醒” and leave “一下我” in the
     // reminder content.
@@ -134,11 +138,32 @@ class DemoIntentParser implements IntentParser {
     return const ParsedIntent(intent: AppIntent.unknown);
   }
 
+  ParsedIntent? _parseMedication(String text, DateTime now) {
+    // In the general assistant only explicit recurring wording creates a
+    // medication schedule. A one-off “两分钟后提醒我吃药” remains a normal
+    // reminder, which avoids silently turning it into a daily instruction.
+    if (!RegExp(r'(?:每天|每日|天天)').hasMatch(text) ||
+        !RegExp(r'(?:吃药|服药|用药|服用|吃.+药)').hasMatch(text)) {
+      return null;
+    }
+    final parsedTime = _extractTime(text, now);
+    final nameMatch =
+        RegExp(r'(?:服用|吃|服)([^，。！？]+?)(?:了|吧)?$').firstMatch(text);
+    var name = nameMatch?.group(1)?.trim();
+    name ??= '药';
+    if (name == '药') name = '日常用药';
+    return ParsedIntent(
+      intent: AppIntent.createMedication,
+      content: name,
+      scheduledAt: parsedTime,
+      missingField: parsedTime == null ? 'time' : null,
+    );
+  }
+
   ParsedIntent? _parseObjectMemory(String text) {
     const rememberVerb = r'(?:记住|记一下|记下|记录一下|记录|记好)';
     const politePrefix = r'^(?:请|麻烦)?(?:帮我)?';
-    const placementVerb =
-        r'(?:放在|放到|放进|放|搁在|搁到|搁进|搁|收在|收进|塞在|塞进|藏在|装在|挂在|摆在)';
+    const placementVerb = r'(?:放在|放到|放进|放|搁在|搁到|搁进|搁|收在|收进|塞在|塞进|藏在|装在|挂在|摆在)';
     const placementFiller = r'(?:(?:我)?(?:顺手|顺便))?';
 
     // A location statement is a memory, not a reminder. This must run before
