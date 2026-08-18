@@ -66,4 +66,18 @@ void main() {
 
     expect(result, isNull);
   });
+
+  test('past clock time without a day becomes the next occurrence', () {
+    final result = decodeAiIntentForInput({
+      'intent': 'create_reminder',
+      'content': '去超市买菜',
+      'scheduled_at': '2026-08-19T15:00:00',
+      'object_name': null,
+      'location': null,
+      'missing_field': 'time',
+    }, '我要在下午三点去超市买菜', DateTime(2026, 8, 19, 15, 45));
+
+    expect(result?.scheduledAt, DateTime(2026, 8, 20, 15));
+    expect(result?.missingField, isNull);
+  });
 }

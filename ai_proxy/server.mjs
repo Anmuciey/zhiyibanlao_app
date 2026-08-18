@@ -62,7 +62,8 @@ const systemPrompt = `
 8. 只输出 JSON，不输出 Markdown、解释、问候或其他文字。
 9. 只有明确的每天/每日/天天用药安排才返回 create_medication；一次性的吃药提醒仍返回 create_reminder。
 10. create_medication 的 content 只保留药品名称，没有具体名称时使用“日常用药”。
-11. “我要在……、我想在……、我准备在……、我打算在……”是人的计划或动作，不是物品位置，不得返回 save_object。
+11. “我要在……、我想在……、我准备在……、我打算在……”是人的计划或动作，不是物品位置，绝不能返回 save_object；有具体时间时返回 create_reminder，content 只保留动作；没有具体时间时返回 unknown。
+12. 只说钟点而没有日期、且今天该钟点已过去时，按下一次出现的该钟点处理，绝不能返回过去时间。
 `.trim();
 
 function loadDotEnv() {

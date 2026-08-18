@@ -68,10 +68,8 @@ bool _looksLikePlanSubject(String value) {
 /// concrete time expression.
 /// Models sometimes turn “明天提醒我……” into tomorrow at the current clock
 /// time. That is not what the user said, so force the normal follow-up prompt.
-ParsedIntent? decodeAiIntentForInput(
-  Map<String, dynamic> json,
-  String userText,
-) {
+ParsedIntent? decodeAiIntentForInput(Map<String, dynamic> json, String userText,
+    [DateTime? now]) {
   var result = decodeAiIntent(json);
   // Compatibility with the first deployed Edge prompt: it only knew
   // create_reminder and therefore classified explicit daily medication
@@ -84,6 +82,28 @@ ParsedIntent? decodeAiIntentForInput(
       content: _cleanMedicationName(result?.content),
       scheduledAt: result?.scheduledAt,
       missingField: result?.missingField,
+    );
+  }
+  if (result?.scheduledAt != null && _hasConcreteTimeExpression(userText)) {
+    var scheduledAt = result!.scheduledAt!;
+    if (result.intent == AppIntent.createReminder &&
+        now != null &&
+        !scheduledAt.isAfter(now)) {
+      if (_hasExplicitDayExpression(userText)) {
+        return ParsedIntent(
+          intent: result.intent,
+          content: result.content,
+          missingField: 'time',
+        );
+      }
+      do {
+        scheduledAt = scheduledAt.add(const Duration(days: 1));
+      } while (!scheduledAt.isAfter(now));
+    }
+    result = ParsedIntent(
+      intent: result.intent,
+      content: result.content,
+      scheduledAt: scheduledAt,
     );
   }
   if (result == null ||
@@ -99,6 +119,10 @@ ParsedIntent? decodeAiIntentForInput(
     content: result.content,
     missingField: 'time',
   );
+}
+
+bool _hasExplicitDayExpression(String value) {
+  return RegExp(r'(?:今天|明天|后天|今早|今晨|今晚|今夜|明早|明晨|明晚|昨天|前天)').hasMatch(value);
 }
 
 bool _looksLikeRecurringMedication(String value) {

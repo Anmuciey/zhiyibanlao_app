@@ -35,7 +35,7 @@ Android 系统通知 + AlarmManager 原生朗读
 - 家属可以查看、添加、修改和暂停每日用药提醒。
 - 用药同步 SQL `20260819_medication_reminders.sql` 已由用户在 Supabase 执行成功。
 - `flutter analyze --no-pub` 通过，无问题。
-- `flutter test --no-pub` 通过，共 51 项测试。
+- `flutter test --no-pub` 通过，共 52 项测试。
 - Android/Kotlin 原生编译通过。
 - production Release APK 构建成功，约 57.1 MB；固定文件名为 `build/app/outputs/flutter-apk/zhiyi-production-release.apk`。
 - production Release 已使用原正式签名无损覆盖安装到真机，ADB 返回 `Success`。
@@ -148,7 +148,7 @@ App 从后台恢复时，`HomeShell` 会尽力拉取家属端云端数据并刷�
 - `medicalRisk`
 - `unknown`
 
-AI JSON 由 `ai_intent_decoder.dart` 二次校验。模型不能把“明天提醒我睡觉”擅自解释成“明天当前时刻”；没有具体几点时必须追问。解码层兼容线上旧 Edge Function：若旧函数把明确的“每天……吃药”返回为普通提醒，客户端会安全纠正为每日用药记录。
+AI JSON 由 `ai_intent_decoder.dart` 二次校验。模型不能把“明天提醒我睡觉”擅自解释成“明天当前时刻”；没有具体几点时必须追问。若未说日期的钟点今天已经过去，按下一次该钟点处理，避免创建过去时间。解码层仍保留旧 Edge Function 兼容逻辑。
 
 ### 5.3 三种 AI 路径
 
@@ -161,7 +161,7 @@ AI JSON 由 `ai_intent_decoder.dart` 二次校验。模型不能把“明天提�
 
 production 和 edgeTest 现在会根据 flavor 自动启用 Supabase Edge AI，即使手工构建时漏写 `SUPABASE_EDGE_AI_MODE` 也不会再次静默退回无 AI 模式。production 不需要电脑开机。只要手机有网络、Supabase Edge Function 和 GLM 服务可用，App 可独立调用 AI。AI 不可用时，本地规则仍能处理常见提醒、记忆和用药语句。
 
-仓库中的 `supabase/functions/zhiyi-intent/index.ts` 已增加 `create_medication` 协议，但截至本文更新时，线上函数仍是旧版本；实测线上会把“每天晚上八点提醒我吃降压药”返回为 `create_reminder`。客户端兼容层已保证功能正确，后续仍应使用 Supabase CLI Access Token 发布新版函数。
+`supabase/functions/zhiyi-intent/index.ts` 已增加 `create_medication`、第一人称计划句保护和过去时间保护，并于 2026-08-19 通过 Supabase CLI 部署到项目 `slxljespmjjnyttnrzli`。线上实测：“每天晚上八点提醒我吃降压药”返回 `create_medication / 降压药 / 20:00`；“我要在下午三点去超市买菜”返回 `create_reminder / 去超市买菜`，不会再保存为物品位置，若当天 15:00 已过去则安排到下一次 15:00。
 
 ## 6. 普通提醒业务
 
@@ -334,7 +334,7 @@ git push -u origin feature/medication-v1
 ### 已完成
 
 - `flutter analyze --no-pub`：No issues found。
-- `flutter test --no-pub`：51 tests passed。
+- `flutter test --no-pub`：52 tests passed。
 - Kotlin `compileStandardDebugKotlin`：BUILD SUCCESSFUL。
 - standard Debug 和 production Release APK 构建成功。
 - production Release 真机覆盖安装成功。
@@ -364,7 +364,7 @@ git push -u origin feature/medication-v1
 - 非华为语音取决于系统 RecognitionService/HMS 环境。
 - `flutter_tts` 和 `speech_to_text` 有未来 Built-in Kotlin 兼容警告，当前不影响构建。
 - GitHub 当前网络不可达，新提交只在本地分支。
-- 线上 Supabase Edge Function 尚未发布仓库中的 `create_medication` 新协议；客户端已有旧版本兼容，但下一次获得 Supabase CLI Access Token 后仍应部署。
+- Supabase Edge Function 已部署；以后修改 `supabase/functions/zhiyi-intent/index.ts` 后仍需重新执行 `supabase functions deploy zhiyi-intent --project-ref slxljespmjjnyttnrzli`，GitHub 不会自动部署该函数。
 
 ## 17. 下一步优先级
 

@@ -109,6 +109,7 @@ class SupabaseEdgeIntentParser implements IntentParser {
       return decodeAiIntentForInput(
             decoded,
             text,
+            now,
           )?.copyWith(source: ParseSource.ai) ??
           localResult.copyWith(
             source: ParseSource.fallback,

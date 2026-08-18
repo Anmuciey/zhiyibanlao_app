@@ -53,7 +53,8 @@ const systemPrompt = `
 9. missing_field 为 time 时，scheduled_at 必须为 null；两者不得矛盾。
 10. 只有用户明确表达“每天、每日、天天”等重复用药安排时才返回 create_medication；一次性的“提醒我吃药”仍是 create_reminder。
 11. create_medication 的 content 只保留药品名称；没有具体药名时使用“日常用药”，不得包含“提醒我、每天、服用、吃”等外壳。
-12. “我要在……、我想在……、我准备在……、我打算在……”描述的是人的计划或动作，不是物品位置；不得返回 save_object。只有明确物品名称位于某处时才保存生活记忆。
+12. “我要在……、我想在……、我准备在……、我打算在……”描述的是人的计划或动作，不是物品位置，绝不能返回 save_object；若句中有具体时间，应返回 create_reminder，content 只保留要做的动作；没有具体时间时返回 unknown。只有明确物品名称位于某处时才保存生活记忆。
+13. 用户只说具体钟点、没有说日期，且该钟点今天已经过去时，按下一次出现的该钟点（通常为明天）处理，绝不能返回过去时间。
 `.trim();
 
 type IntentInput = {
@@ -189,7 +190,7 @@ async function inferIntent(input: IntentInput): Promise<Record<string, unknown>>
   const payload = await upstream.json();
   const modelText = extractModelText(payload);
   const parsed = JSON.parse(stripCodeFence(modelText));
-  return validateIntent(parsed, input.text);
+  return validateIntent(parsed, input);
 }
 
 async function consumeQuota(deviceHash: string): Promise<QuotaResult> {
@@ -276,8 +277,9 @@ function extractModelText(payload: unknown): string {
 
 function validateIntent(
   value: unknown,
-  userText: string,
+  requestInput: IntentInput,
 ): Record<string, unknown> {
+  const userText = requestInput.text;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("invalid_intent");
   }
@@ -305,6 +307,24 @@ function validateIntent(
     if (!hasConcreteTimeExpression(userText)) {
       result.scheduled_at = null;
       result.missing_field = "time";
+    }
+    if (typeof result.scheduled_at === "string") {
+      const scheduled = Date.parse(result.scheduled_at);
+      const current = Date.parse(requestInput.now_local);
+      if (!Number.isNaN(current) && scheduled <= current) {
+        if (hasExplicitDayExpression(userText)) {
+          result.scheduled_at = null;
+          result.missing_field = "time";
+        } else {
+          let next = scheduled;
+          do next += 24 * 60 * 60 * 1000;
+          while (next <= current);
+          result.scheduled_at = new Date(next).toISOString().replace(/Z$/, "");
+          result.missing_field = null;
+        }
+      } else {
+        result.missing_field = null;
+      }
     }
   }
   if (result.intent === "create_medication") {
@@ -336,6 +356,11 @@ function validateIntent(
     result.missing_field = "time";
   }
   return result;
+}
+
+function hasExplicitDayExpression(value: string): boolean {
+  return /(?:今天|明天|后天|今早|今晨|今晚|今夜|明早|明晨|明晚|昨天|前天)/
+    .test(value);
 }
 
 function looksLikeFirstPersonPlan(value: string): boolean {

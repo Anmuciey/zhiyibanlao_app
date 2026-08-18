@@ -66,7 +66,7 @@ class RemoteIntentParser implements IntentParser {
           sourceDetail: 'AI 服务返回格式无效',
         );
       }
-      return decodeAiIntentForInput(decoded, text)
+      return decodeAiIntentForInput(decoded, text, now)
               ?.copyWith(source: ParseSource.ai) ??
           localResult.copyWith(
             source: ParseSource.fallback,
