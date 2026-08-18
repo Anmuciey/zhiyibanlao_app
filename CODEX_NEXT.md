@@ -1,4 +1,4 @@
-# 接手前请先阅读 AI_HANDOFF_COMPLETE_2026-08-10.md；本文是早期任务清单。
+# 接手前请先阅读 AI_HANDOFF_COMPLETE_2026-08-19.md；本文是早期任务清单。
 
 # 给 Codex 的下一步执行任务
 

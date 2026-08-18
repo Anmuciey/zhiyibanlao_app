@@ -1,4 +1,4 @@
-# 当前真实状态以 AI_HANDOFF_COMPLETE_2026-08-10.md 为准；本文件包含早期产品说明。
+# 当前真实状态以 AI_HANDOFF_COMPLETE_2026-08-19.md 为准；本文件包含早期产品说明。
 
 # 智忆伴老 Zhiyi App
 
@@ -90,4 +90,4 @@ flutter run -d 3JV0224522003760 --flavor standard `
 ## 当前已知限制
 
 本交付环境没有 Flutter/Dart SDK，所以这里无法进行真实编译、模拟器或 APK 验证。源代码已按无代码生成器、分层可替换的方式组织，最后的平台 API 兼容需要在 Codex 所在的 Flutter 环境中完成。
-# 当前真实状态以 AI_HANDOFF_COMPLETE_2026-08-10.md 为准；本文件包含早期产品说明。
+# 当前真实状态以 AI_HANDOFF_COMPLETE_2026-08-19.md 为准；本文件包含早期产品说明。
