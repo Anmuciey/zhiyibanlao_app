@@ -27,7 +27,8 @@ class RemoteIntentParser implements IntentParser {
     final localResult = await fallback.parse(text, now);
     final needsAi = localResult.intent == AppIntent.unknown ||
         (localResult.intent == AppIntent.createReminder &&
-            localResult.scheduledAt == null);
+            localResult.scheduledAt == null) ||
+        localResult.intent == AppIntent.createMedication;
     if (!needsAi) {
       return localResult;
     }
@@ -65,7 +66,8 @@ class RemoteIntentParser implements IntentParser {
           sourceDetail: 'AI 服务返回格式无效',
         );
       }
-      return decodeAiIntentForInput(decoded, text)?.copyWith(source: ParseSource.ai) ??
+      return decodeAiIntentForInput(decoded, text)
+              ?.copyWith(source: ParseSource.ai) ??
           localResult.copyWith(
             source: ParseSource.fallback,
             sourceDetail: 'AI 服务返回内容不完整',

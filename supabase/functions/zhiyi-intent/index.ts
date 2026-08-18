@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const allowedIntents = new Set([
   "create_reminder",
+  "create_medication",
   "query_today",
   "save_object",
   "query_object",
@@ -23,6 +24,7 @@ const systemPrompt = `
 
 只允许以下 intent：
 - create_reminder：创建生活提醒
+- create_medication：创建每天固定时间的用药提醒，content 只放药品名称
 - query_today：查询今天的提醒
 - save_object：记住物品位置
 - query_object：查询物品位置
@@ -49,6 +51,9 @@ const systemPrompt = `
 7. “明早八点、明晚八点、今晚八点”按字面解释；只有“明天”而没有几点时不能猜当前时间。
 8. 只输出 JSON，不输出 Markdown、解释、问候或其他文字。
 9. missing_field 为 time 时，scheduled_at 必须为 null；两者不得矛盾。
+10. 只有用户明确表达“每天、每日、天天”等重复用药安排时才返回 create_medication；一次性的“提醒我吃药”仍是 create_reminder。
+11. create_medication 的 content 只保留药品名称；没有具体药名时使用“日常用药”，不得包含“提醒我、每天、服用、吃”等外壳。
+12. “我要在……、我想在……、我准备在……、我打算在……”描述的是人的计划或动作，不是物品位置；不得返回 save_object。只有明确物品名称位于某处时才保存生活记忆。
 `.trim();
 
 type IntentInput = {
@@ -302,19 +307,40 @@ function validateIntent(
       result.missing_field = "time";
     }
   }
+  if (result.intent === "create_medication") {
+    if (result.content === null) throw new Error("missing_content");
+    if (!hasConcreteTimeExpression(userText)) {
+      result.scheduled_at = null;
+      result.missing_field = "time";
+    }
+  }
   if (
     result.intent === "save_object" &&
     (result.object_name === null || result.location === null)
   ) {
     throw new Error("missing_object");
   }
+  if (result.intent === "save_object" && looksLikeFirstPersonPlan(userText)) {
+    result.intent = "unknown";
+    result.object_name = null;
+    result.location = null;
+  }
   if (result.intent === "query_object" && result.object_name === null) {
     throw new Error("missing_object");
   }
-  if (result.intent === "create_reminder" && result.scheduled_at === null) {
+  if (
+    (result.intent === "create_reminder" ||
+      result.intent === "create_medication") &&
+    result.scheduled_at === null
+  ) {
     result.missing_field = "time";
   }
   return result;
+}
+
+function looksLikeFirstPersonPlan(value: string): boolean {
+  return /^(?:我|我们)(?:要|想|会|得|准备|打算|计划|需要|应该|必须)(?:在|去|到|把)/
+    .test(value.replace(/\s+/g, ""));
 }
 
 function hasConcreteTimeExpression(value: string): boolean {

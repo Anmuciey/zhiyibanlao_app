@@ -15,6 +15,7 @@ const useJsonResponseFormat =
 
 const allowedIntents = new Set([
   "create_reminder",
+  "create_medication",
   "query_today",
   "save_object",
   "query_object",
@@ -28,6 +29,7 @@ const systemPrompt = `
 
 只允许以下 intent：
 - create_reminder：创建生活提醒
+- create_medication：创建每天固定时间的用药提醒，content 只放药品名称
 - query_today：查询今天的提醒
 - save_object：记住物品位置
 - query_object：查询物品位置
@@ -58,6 +60,9 @@ const systemPrompt = `
    scheduled_at 必须为 null、missing_field 必须为 time。
 7. “明早八点、明晚八点、今晚八点”中的早/晚/今明日期按字面解释；只有“明天”而没有几点时不能猜当前时间。
 8. 只输出 JSON，不输出 Markdown、解释、问候或其他文字。
+9. 只有明确的每天/每日/天天用药安排才返回 create_medication；一次性的吃药提醒仍返回 create_reminder。
+10. create_medication 的 content 只保留药品名称，没有具体名称时使用“日常用药”。
+11. “我要在……、我想在……、我准备在……、我打算在……”是人的计划或动作，不是物品位置，不得返回 save_object。
 `.trim();
 
 function loadDotEnv() {
@@ -137,7 +142,7 @@ function optionalText(value) {
   return text.length === 0 ? null : text;
 }
 
-function validateIntent(value) {
+function validateIntent(value, userText) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("invalid_intent");
   }
@@ -160,7 +165,11 @@ function validateIntent(value) {
   ) {
     throw new Error("invalid_time");
   }
-  if (result.intent === "create_reminder" && result.content === null) {
+  if (
+    (result.intent === "create_reminder" ||
+      result.intent === "create_medication") &&
+    result.content === null
+  ) {
     throw new Error("missing_content");
   }
   if (
@@ -169,11 +178,21 @@ function validateIntent(value) {
   ) {
     throw new Error("missing_object");
   }
+  if (
+    result.intent === "save_object" &&
+    /^(?:我|我们)(?:要|想|会|得|准备|打算|计划|需要|应该|必须)(?:在|去|到|把)/
+      .test(userText.replace(/\s+/g, ""))
+  ) {
+    result.intent = "unknown";
+    result.object_name = null;
+    result.location = null;
+  }
   if (result.intent === "query_object" && result.object_name === null) {
     throw new Error("missing_object");
   }
   if (
-    result.intent === "create_reminder" &&
+    (result.intent === "create_reminder" ||
+      result.intent === "create_medication") &&
     result.scheduled_at === null
   ) {
     result.missing_field = "time";
@@ -222,7 +241,7 @@ async function inferIntent(input) {
     throw new Error(`upstream_failed_${upstream.status}`);
   }
   const payload = await upstream.json();
-  return validateIntent(parseModelJson(modelText(payload)));
+  return validateIntent(parseModelJson(modelText(payload)), input.text);
 }
 
 const server = http.createServer(async (request, response) => {

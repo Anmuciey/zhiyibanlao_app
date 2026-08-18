@@ -13,6 +13,7 @@ const String _systemPrompt = '''
 
 只允许以下 intent：
 - create_reminder：创建生活提醒
+- create_medication：创建每天固定时间的用药提醒，content 只放药品名称
 - query_today：查询今天的提醒
 - save_object：记住物品位置
 - query_object：查询物品位置
@@ -41,6 +42,9 @@ const String _systemPrompt = '''
    scheduled_at 必须为 null、missing_field 必须为 time。
 7. “明早八点、明晚八点、今晚八点”中的早/晚/今明日期按字面解释；只有“明天”而没有几点时不能猜当前时间。
 8. 只输出 JSON，不输出 Markdown、解释、问候或其他文字。
+9. 只有明确的每天/每日/天天用药安排才返回 create_medication；一次性的吃药提醒仍返回 create_reminder。
+10. create_medication 的 content 只保留药品名称，没有具体名称时使用“日常用药”。
+11. “我要在……、我想在……、我准备在……、我打算在……”是人的计划或动作，不是物品位置，不得返回 save_object。
 ''';
 
 /// Direct GLM access exists only for the separately branded disposable-key
@@ -70,7 +74,8 @@ class DirectGlmIntentParser implements IntentParser {
     final localResult = await fallback.parse(text, now);
     final needsAi = localResult.intent == AppIntent.unknown ||
         (localResult.intent == AppIntent.createReminder &&
-            localResult.scheduledAt == null);
+            localResult.scheduledAt == null) ||
+        localResult.intent == AppIntent.createMedication;
     if (!needsAi) {
       return localResult;
     }
@@ -147,7 +152,8 @@ class DirectGlmIntentParser implements IntentParser {
           sourceDetail: 'GLM 返回的不是 JSON',
         );
       }
-      return decodeAiIntentForInput(decoded, text)?.copyWith(source: ParseSource.ai) ??
+      return decodeAiIntentForInput(decoded, text)
+              ?.copyWith(source: ParseSource.ai) ??
           localResult.copyWith(source: ParseSource.fallback);
     } on Object {
       return localResult.copyWith(

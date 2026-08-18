@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show appFlavor;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -7,9 +8,12 @@ import 'package:uuid/uuid.dart';
 import 'ai_intent_decoder.dart';
 import 'intent_parser.dart';
 
-const bool isSupabaseEdgeAiBuild = bool.fromEnvironment(
-  'SUPABASE_EDGE_AI_MODE',
-);
+/// Production and edge-test flavors must never silently lose AI merely because
+/// a developer omitted the optional dart-define while building by hand.
+const bool isSupabaseEdgeAiBuild =
+    bool.fromEnvironment('SUPABASE_EDGE_AI_MODE') ||
+        appFlavor == 'production' ||
+        appFlavor == 'edgeTest';
 
 const String _defaultSupabaseUrl = 'https://slxljespmjjnyttnrzli.supabase.co';
 const String _defaultSupabasePublishableKey =
@@ -29,8 +33,8 @@ class SupabaseEdgeIntentParser implements IntentParser {
     http.Client? client,
     EdgeDeviceIdProvider? deviceIdProvider,
     this.timeout = const Duration(seconds: 18),
-  }) : _client = client ?? http.Client(),
-       _deviceIdProvider = deviceIdProvider ?? _getOrCreateDeviceId;
+  })  : _client = client ?? http.Client(),
+        _deviceIdProvider = deviceIdProvider ?? _getOrCreateDeviceId;
 
   final Uri endpoint;
   final String publishableKey;
@@ -42,10 +46,10 @@ class SupabaseEdgeIntentParser implements IntentParser {
   @override
   Future<ParsedIntent> parse(String text, DateTime now) async {
     final localResult = await fallback.parse(text, now);
-    final needsAi =
-        localResult.intent == AppIntent.unknown ||
+    final needsAi = localResult.intent == AppIntent.unknown ||
         (localResult.intent == AppIntent.createReminder &&
-            localResult.scheduledAt == null);
+            localResult.scheduledAt == null) ||
+        localResult.intent == AppIntent.createMedication;
     if (!needsAi) return localResult;
 
     if (text.trim().isEmpty || text.runes.length > 300) {
@@ -166,9 +170,9 @@ Uri? _configuredEndpoint() {
 }
 
 String _configuredPublishableKey() => const String.fromEnvironment(
-  'SUPABASE_PUBLISHABLE_KEY',
-  defaultValue: _defaultSupabasePublishableKey,
-);
+      'SUPABASE_PUBLISHABLE_KEY',
+      defaultValue: _defaultSupabasePublishableKey,
+    );
 
 Future<String> _getOrCreateDeviceId() async {
   final preferences = await SharedPreferences.getInstance();

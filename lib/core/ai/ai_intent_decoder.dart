@@ -32,7 +32,11 @@ ParsedIntent? decodeAiIntent(Map<String, dynamic> json) {
     case 'query_today':
       return const ParsedIntent(intent: AppIntent.queryToday);
     case 'save_object':
-      if (objectName == null || location == null) return null;
+      if (objectName == null ||
+          location == null ||
+          _looksLikePlanSubject(objectName)) {
+        return null;
+      }
       return ParsedIntent(
         intent: AppIntent.saveObject,
         objectName: objectName,
@@ -53,27 +57,67 @@ ParsedIntent? decodeAiIntent(Map<String, dynamic> json) {
   }
 }
 
+bool _looksLikePlanSubject(String value) {
+  return RegExp(
+    r'^(?:我|我们)(?:要|想|会|得|准备|打算|计划|需要|应该|必须)',
+  ).hasMatch(value);
+}
+
 /// Decodes an AI response while enforcing a user-input constraint that the
-/// model cannot safely infer: a reminder needs a concrete time expression.
+/// model cannot safely infer: a reminder or medication schedule needs a
+/// concrete time expression.
 /// Models sometimes turn “明天提醒我……” into tomorrow at the current clock
 /// time. That is not what the user said, so force the normal follow-up prompt.
 ParsedIntent? decodeAiIntentForInput(
   Map<String, dynamic> json,
   String userText,
 ) {
-  final result = decodeAiIntent(json);
+  var result = decodeAiIntent(json);
+  // Compatibility with the first deployed Edge prompt: it only knew
+  // create_reminder and therefore classified explicit daily medication
+  // schedules as ordinary reminders. Keep older deployments safe while the
+  // new create_medication schema rolls out.
+  if (result?.intent == AppIntent.createReminder &&
+      _looksLikeRecurringMedication(userText)) {
+    result = ParsedIntent(
+      intent: AppIntent.createMedication,
+      content: _cleanMedicationName(result?.content),
+      scheduledAt: result?.scheduledAt,
+      missingField: result?.missingField,
+    );
+  }
   if (result == null ||
-      result.intent != AppIntent.createReminder ||
+      (result.intent != AppIntent.createReminder &&
+          result.intent != AppIntent.createMedication) ||
       result.scheduledAt == null ||
       _hasConcreteTimeExpression(userText)) {
     return result;
   }
 
   return ParsedIntent(
-    intent: AppIntent.createReminder,
+    intent: result.intent,
     content: result.content,
     missingField: 'time',
   );
+}
+
+bool _looksLikeRecurringMedication(String value) {
+  final text = value.replaceAll(RegExp(r'\s+'), '');
+  return RegExp(r'(?:每天|每日|天天)').hasMatch(text) &&
+      RegExp(r'(?:吃药|服药|用药|服用|吃.+药)').hasMatch(text);
+}
+
+String _cleanMedicationName(String? value) {
+  final cleaned = (value ?? '')
+      .replaceFirst(
+        RegExp(
+          r'^(?:请)?(?:每天|每日|天天)?(?:按时)?(?:提醒我|叫我|告诉我)?(?:吃|服用|服|用)',
+        ),
+        '',
+      )
+      .replaceAll(RegExp(r'(?:了|吧|啊)$'), '')
+      .trim();
+  return cleaned.isEmpty || cleaned == '药' ? '日常用药' : cleaned;
 }
 
 bool _hasConcreteTimeExpression(String value) {

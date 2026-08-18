@@ -166,6 +166,15 @@ class DemoIntentParser implements IntentParser {
     const placementVerb = r'(?:放在|放到|放进|放|搁在|搁到|搁进|搁|收在|收进|塞在|塞进|藏在|装在|挂在|摆在)';
     const placementFiller = r'(?:(?:我)?(?:顺手|顺便))?';
 
+    // “我要在下午去买菜”“我准备在门口放椅子” describe a plan or
+    // future action. The generic “X 在 Y” memory grammar must never treat
+    // “我要/我准备” as an object name.
+    if (RegExp(
+      r'^(?:我|我们)(?:要|想|会|得|准备|打算|计划|需要|应该|必须)(?:在|去|到|把)',
+    ).hasMatch(text)) {
+      return null;
+    }
+
     // A location statement is a memory, not a reminder. This must run before
     // the generic “告诉我” reminder trigger below.
     if (!text.contains('在哪里') &&

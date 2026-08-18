@@ -31,13 +31,13 @@ Android 系统通知 + AlarmManager 原生朗读
 
 - 老人端普通提醒、生活记忆、语音输入、TTS、锁屏通知和通知朗读均已实现。
 - 每日用药提醒已从“静态记录骨架”升级为真实功能。
-- 用药提醒支持老人语音添加、手动添加、修改时间、启用和暂停。
+- 用药语音入口已统一到首页“和我说”；用药页只负责查看、手动添加、修改时间、启用和暂停，避免出现两套语音状态机。
 - 家属可以查看、添加、修改和暂停每日用药提醒。
 - 用药同步 SQL `20260819_medication_reminders.sql` 已由用户在 Supabase 执行成功。
 - `flutter analyze --no-pub` 通过，无问题。
-- `flutter test --no-pub` 通过，共 43 项测试。
+- `flutter test --no-pub` 通过，共 51 项测试。
 - Android/Kotlin 原生编译通过。
-- production Release APK 构建成功，约 56.9 MB。
+- production Release APK 构建成功，约 57.1 MB；固定文件名为 `build/app/outputs/flutter-apk/zhiyi-production-release.apk`。
 - production Release 已使用原正式签名无损覆盖安装到真机，ADB 返回 `Success`。
 - 每日用药“退出 App → 锁屏 → 到点通知并朗读”仍需要用户完成最终真机等待验收。
 - 家属修改用药后老人端自动拉取的云端闭环仍需要双端真机验收。
@@ -133,7 +133,7 @@ App 从后台恢复时，`HomeShell` 会尽力拉取家属端云端数据并刷�
 - “公交卡我顺手搁蓝色外套兜里了”
 - “每天晚上八点提醒我吃降压药”
 
-本地能理解时不调用 AI，降低等待时间和费用。只有未知表达或普通提醒缺少关键字段时，所选 AI 通道才参与。
+本地能完整理解时通常不调用 AI，降低等待时间和费用。用药安排是明确例外：用户已于 2026-08-19 明确同意把用药语句中的药品名称和服药时间发送到 Supabase Edge Function 和 GLM，因此完整和缺少时间的每日用药表达都会调用所选 AI 通道；网络失败或限流时安全回退到本地解析。
 
 ### 5.2 结构化意图
 
@@ -148,7 +148,7 @@ App 从后台恢复时，`HomeShell` 会尽力拉取家属端云端数据并刷�
 - `medicalRisk`
 - `unknown`
 
-AI JSON 由 `ai_intent_decoder.dart` 二次校验。模型不能把“明天提醒我睡觉”擅自解释成“明天当前时刻”；没有具体几点时必须追问。
+AI JSON 由 `ai_intent_decoder.dart` 二次校验。模型不能把“明天提醒我睡觉”擅自解释成“明天当前时刻”；没有具体几点时必须追问。解码层兼容线上旧 Edge Function：若旧函数把明确的“每天……吃药”返回为普通提醒，客户端会安全纠正为每日用药记录。
 
 ### 5.3 三种 AI 路径
 
@@ -159,7 +159,9 @@ AI JSON 由 `ai_intent_decoder.dart` 二次校验。模型不能把“明天提�
 | `edgeTest` | App → Supabase Edge → GLM | Edge 调试 |
 | `production` | App → Supabase Edge → GLM | 当前正式发行路径 |
 
-production 不需要电脑开机。只要手机有网络、Supabase Edge Function 和 GLM 服务可用，App 可独立调用 AI。AI 不可用时，本地规则仍能处理常见提醒、记忆和用药语句。
+production 和 edgeTest 现在会根据 flavor 自动启用 Supabase Edge AI，即使手工构建时漏写 `SUPABASE_EDGE_AI_MODE` 也不会再次静默退回无 AI 模式。production 不需要电脑开机。只要手机有网络、Supabase Edge Function 和 GLM 服务可用，App 可独立调用 AI。AI 不可用时，本地规则仍能处理常见提醒、记忆和用药语句。
+
+仓库中的 `supabase/functions/zhiyi-intent/index.ts` 已增加 `create_medication` 协议，但截至本文更新时，线上函数仍是旧版本；实测线上会把“每天晚上八点提醒我吃降压药”返回为 `create_reminder`。客户端兼容层已保证功能正确，后续仍应使用 Supabase CLI Access Token 发布新版函数。
 
 ## 6. 普通提醒业务
 
@@ -192,7 +194,9 @@ Android 原生 AlarmManager 注册同一时刻的朗读任务
 老人可以通过两种方式添加：
 
 1. 在“和我说”中输入或说：“每天晚上八点提醒我吃降压药”。
-2. 在“我的 → 每日用药提醒”中使用独立语音按钮，或点击“手动添加”填写药品名称和每日时间。
+2. 在“我的 → 每日用药提醒”中点击“手动添加”，填写药品名称和每日时间。
+
+用药页不再包含独立语音按钮；所有语音识别统一经过首页“和我说”的 ASR、意图解析、AI 回退、数据库写入和通知排程链路。
 
 可以修改药名和时间，也可以暂停/重新启用。当前没有远程删除，暂停用于安全停止每日通知并避免云端删除冲突。
 
@@ -330,11 +334,12 @@ git push -u origin feature/medication-v1
 ### 已完成
 
 - `flutter analyze --no-pub`：No issues found。
-- `flutter test --no-pub`：43 tests passed。
+- `flutter test --no-pub`：51 tests passed。
 - Kotlin `compileStandardDebugKotlin`：BUILD SUCCESSFUL。
 - standard Debug 和 production Release APK 构建成功。
 - production Release 真机覆盖安装成功。
-- 用药测试覆盖每日时间、药名、缺失时间、一次性吃药提醒不被错误转成每日提醒。
+- 用药测试覆盖每日时间、药名、缺失时间、一次性吃药提醒不被错误转成每日提醒、完整用药语句进入 Edge AI、AI `create_medication` 解码、模型不能猜测缺失时间，以及旧 Edge 返回普通提醒时的兼容纠正。
+- 本地解析、提示词和 AI 解码均防止把“我要在……、我准备在……、我打算在……”误存成“我要在某处”的生活记忆。
 
 ### 仍需真机完成
 
@@ -359,6 +364,7 @@ git push -u origin feature/medication-v1
 - 非华为语音取决于系统 RecognitionService/HMS 环境。
 - `flutter_tts` 和 `speech_to_text` 有未来 Built-in Kotlin 兼容警告，当前不影响构建。
 - GitHub 当前网络不可达，新提交只在本地分支。
+- 线上 Supabase Edge Function 尚未发布仓库中的 `create_medication` 新协议；客户端已有旧版本兼容，但下一次获得 Supabase CLI Access Token 后仍应部署。
 
 ## 17. 下一步优先级
 

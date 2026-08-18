@@ -135,6 +135,73 @@ void main() {
     expect(result.scheduledAt, isNull);
     expect(result.missingField, 'time');
   });
+
+  test('本地用药意图缺少时间时交给 Edge AI 补充理解', () async {
+    var requests = 0;
+    final parser = SupabaseEdgeIntentParser(
+      endpoint: endpoint,
+      publishableKey: 'publishable-test-key',
+      fallback: DemoIntentParser(),
+      deviceIdProvider: () async => 'device-0000000000001',
+      client: MockClient((request) async {
+        requests++;
+        return http.Response(
+          jsonEncode({
+            'intent': 'create_medication',
+            'content': '降压药',
+            'scheduled_at': null,
+            'object_name': null,
+            'location': null,
+            'missing_field': 'time',
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    final result = await parser.parse('记得每天提醒我吃降压药', now);
+
+    expect(requests, 1);
+    expect(result.source, ParseSource.ai);
+    expect(result.intent, AppIntent.createMedication);
+    expect(result.content, '降压药');
+    expect(result.scheduledAt, isNull);
+    expect(result.missingField, 'time');
+  });
+
+  test('完整的每日用药安排也经过 Edge AI 并兼容旧函数', () async {
+    var requests = 0;
+    final parser = SupabaseEdgeIntentParser(
+      endpoint: endpoint,
+      publishableKey: 'publishable-test-key',
+      fallback: DemoIntentParser(),
+      deviceIdProvider: () async => 'device-0000000000001',
+      client: MockClient((request) async {
+        requests++;
+        return http.Response(
+          jsonEncode({
+            'intent': 'create_reminder',
+            'content': '吃降压药',
+            'scheduled_at': '2026-08-10T20:00:00+08:00',
+            'object_name': null,
+            'location': null,
+            'missing_field': null,
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    final result = await parser.parse('每天晚上八点提醒我吃降压药', now);
+
+    expect(requests, 1);
+    expect(result.source, ParseSource.ai);
+    expect(result.intent, AppIntent.createMedication);
+    expect(result.content, '降压药');
+    expect(result.scheduledAt?.hour, 20);
+  });
 }
 
 class _UnknownParser implements IntentParser {

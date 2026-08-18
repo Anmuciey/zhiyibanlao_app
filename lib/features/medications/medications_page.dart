@@ -2,11 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../core/ai/intent_parser.dart';
 import '../../core/database/database_service.dart';
 import '../../core/database/models.dart';
 import '../../core/notification/notification_service.dart';
-import '../../core/speech/speech_service.dart';
 import '../../core/sync/supabase_family_service.dart';
 import 'medication_service.dart';
 
@@ -27,9 +25,6 @@ class MedicationsPage extends StatefulWidget {
 class _MedicationsPageState extends State<MedicationsPage> {
   late Future<List<MedicationRecord>> _future;
   late final MedicationService _service;
-  final _speech = SpeechService.instance;
-  final _parser = DemoIntentParser();
-  bool _listening = false;
 
   @override
   void initState() {
@@ -56,45 +51,6 @@ class _MedicationsPageState extends State<MedicationsPage> {
       timeMinutes: draft.time.hour * 60 + draft.time.minute,
     );
     await _afterSave(result);
-  }
-
-  Future<void> _toggleVoice() async {
-    if (_listening) {
-      await _speech.stopListening();
-      return;
-    }
-    setState(() => _listening = true);
-    final started = await _speech.startListening(
-      onPartial: (_) {},
-      onDone: (text) async {
-        if (!mounted) return;
-        setState(() => _listening = false);
-        if (text == null || text.trim().isEmpty) {
-          _message('没有听清，请再说一次');
-          return;
-        }
-        final parsed = await _parser.parse(text, DateTime.now());
-        if (!mounted) return;
-        if (parsed.intent != AppIntent.createMedication ||
-            parsed.content == null ||
-            parsed.scheduledAt == null) {
-          _message('请说完整安排，例如：每天晚上八点提醒我吃降压药');
-          return;
-        }
-        final result = await _service.create(
-          displayName: parsed.content!,
-          timeMinutes:
-              parsed.scheduledAt!.hour * 60 + parsed.scheduledAt!.minute,
-        );
-        await _afterSave(result);
-      },
-      onError: (message) {
-        if (!mounted) return;
-        setState(() => _listening = false);
-        _message(message);
-      },
-    );
-    if (!started && mounted) setState(() => _listening = false);
   }
 
   Future<void> _edit(MedicationRecord medication) async {
@@ -154,23 +110,9 @@ class _MedicationsPageState extends State<MedicationsPage> {
             child: Card(
               child: Padding(
                 padding: const EdgeInsets.all(18),
-                child: Column(
-                  children: [
-                    const Text(
-                      '只记录已经由您或医护人员确定的用药安排，不判断药量，也不建议停药或换药。',
-                      style: TextStyle(fontSize: 17, height: 1.45),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: _toggleVoice,
-                        icon: Icon(_listening ? Icons.stop : Icons.mic),
-                        label: Text(
-                            _listening ? '正在听，点此结束' : '语音添加：每天晚上八点提醒我吃降压药'),
-                      ),
-                    ),
-                  ],
+                child: const Text(
+                  '语音添加请回到首页点击“和我说”，例如说“每天晚上八点提醒我吃降压药”。这里也可以手动添加或修改已经确定的安排；不判断药量，也不建议停药或换药。',
+                  style: TextStyle(fontSize: 17, height: 1.5),
                 ),
               ),
             ),
@@ -188,7 +130,7 @@ class _MedicationsPageState extends State<MedicationsPage> {
                     child: Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
-                        '还没有用药提醒。\n可使用语音或右下角按钮手动添加。',
+                        '还没有用药提醒。\n语音请使用首页“和我说”，也可以点击右下角手动添加。',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 20, height: 1.5),
                       ),

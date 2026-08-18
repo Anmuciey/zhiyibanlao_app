@@ -272,6 +272,28 @@ void main() {
     expect(result.location, '水泥柜里');
   });
 
+  test('第一人称计划句不会被误存为物品位置', () async {
+    final cases = [
+      '我要在下午三点去超市买菜',
+      '我要在厨房做饭',
+      '我准备在门口放一把椅子',
+      '我打算在客厅看电视',
+    ];
+
+    for (final text in cases) {
+      final result = await parser.parse(text, DateTime(2026, 7, 29));
+      expect(result.intent, isNot(AppIntent.saveObject), reason: text);
+    }
+  });
+
+  test('我想说物品位置仍然可以保存', () async {
+    final result = await parser.parse('我想说水杯在衣服架上', DateTime(2026, 7, 29));
+
+    expect(result.intent, AppIntent.saveObject);
+    expect(result.objectName, '水杯');
+    expect(result.location, '衣服架上');
+  });
+
   test('兼容先说物品后说记一下', () async {
     final result = await parser.parse('把老花镜放在书桌抽屉记一下', DateTime(2026, 7, 29));
 
